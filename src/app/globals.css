@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+/* Marek Music Store – Farben laut CI-Guidelines */
+@theme {
+  --color-ink: #232222;        /* Dark Anthrazit: Text, Headlines */
+  --color-smoke: #f5f5f5;      /* White Smoke: Hintergrund */
+  --color-gold: #d2a955;       /* Brass Gold: Logo, Linien, Highlights */
+  --color-gold-dark: #a07c2f;  /* Gold für Text auf Hell (Kontrast) */
+  --color-signal: #e34133;     /* Rhythm Red: nur Call-to-Actions */
+  --color-line: #e6e4e1;
+  --color-muted: #6f6c69;
+  --font-sans: var(--font-rethink), system-ui, sans-serif;
+  --font-display: var(--font-grotesk), system-ui, sans-serif;
+}
+
+html {
+  background: var(--color-smoke);
+  color: var(--color-ink);
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
