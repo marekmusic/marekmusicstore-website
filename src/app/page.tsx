@@ -6,6 +6,7 @@ async function loadCategories(): Promise<{ categories: Category[]; error?: strin
   try {
     return { categories: await getTopCategories() };
   } catch (e) {
+    console.error("[home] Kategorien aus Odoo:", e);
     return { categories: [], error: e instanceof Error ? e.message : String(e) };
   }
 }
@@ -50,7 +51,10 @@ export default async function Home() {
                   <Image src="/brand/Emblem_Gold.svg" alt="" width={46} height={40} />
                 )}
               </div>
-              <span className="font-display text-[17px] font-bold">{c.name}</span>
+              <span>
+                <span className="block font-display text-[17px] font-bold">{c.name}</span>
+                <span className="text-[13px] text-muted">{c.productCount} Produkte</span>
+              </span>
             </Link>
           ))}
         </div>

@@ -16,3 +16,18 @@ cp .env.example .env.local   # ODOO_API_KEY eintragen
 npm install
 npm run dev
 ```
+
+### In der Claude-Cloud-Umgebung
+
+Der Odoo-Schlüssel wird dort als Network Secret vom Proxy eingefügt (Host
+`www.marekmusicstore.at`, Pfad `/json/2/`). Node muss dafür den Proxy nutzen:
+
+```bash
+NODE_USE_ENV_PROXY=1 npm run dev
+```
+
+## Kategoriebilder
+
+Die Startseite zeigt alle Oberkategorien mit mindestens einem veröffentlichten Produkt.
+Hat eine Kategorie in Odoo ein Bild (Website › eCommerce › Kategorien), wird dieses
+verwendet, sonst das Bild des ersten Produkts der Kategorie.
