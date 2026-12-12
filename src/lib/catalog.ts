@@ -107,13 +107,16 @@ export async function getCategoryDetail(id: number): Promise<CategoryDetail | nu
 
 export type Stock = "in" | "order" | "out";
 
+/** One card per variant: every variant is shown as its own product in lists. */
 export type ProductCard = {
+  /** variant id (product.product) */
   id: number;
+  templateId: number;
   name: string;
   href: string;
   image: string;
   price: number;
-  /** true if variants have different prices: show "ab" */
+  /** true only for template-level cards whose variants have different prices: show "ab" */
   fromPrice: boolean;
   comparePrice: number | null;
   stock: Stock;
@@ -144,11 +147,23 @@ type OdooTemplateRow = {
   create_date: string;
 };
 
+type OdooVariantRow = {
+  id: number;
+  product_tmpl_id: M2O;
+  display_name: string;
+  website_url: string;
+  lst_price: number;
+  default_code: string | false;
+  barcode: string | false;
+  qty_available: number;
+};
+
 export function stockOf(p: { is_storable: boolean; qty_available: number; allow_out_of_stock_order: boolean }): Stock {
   if (!p.is_storable || p.qty_available > 0) return "in";
   return p.allow_out_of_stock_order ? "order" : "out";
 }
 
+/** All published variants as cards, in shop order (template order, then price). */
 export async function getCatalog(): Promise<ProductCard[]> {
   "use cache";
   cacheLife("minutes");
@@ -166,10 +181,11 @@ export async function getCatalog(): Promise<ProductCard[]> {
       ],
       { order: "website_sequence, id" },
     ),
-    searchRead<{ product_tmpl_id: M2O; lst_price: number }>(
+    searchRead<OdooVariantRow>(
       "product.product",
       [["product_tmpl_id.is_published", "=", true]],
-      ["product_tmpl_id", "lst_price"],
+      ["product_tmpl_id", "display_name", "website_url", "lst_price", "default_code", "barcode", "qty_available"],
+      { order: "lst_price, id" },
     ),
     searchRead<{ product_tmpl_id: M2O; value_ids: number[] }>(
       "product.template.attribute.line",
@@ -191,62 +207,81 @@ export async function getCatalog(): Promise<ProductCard[]> {
     if (name) brandOf.set(l.product_tmpl_id[0], name);
   }
 
-  const minPrice = new Map<number, number>();
-  const maxPrice = new Map<number, number>();
+  const variantsOf = new Map<number, OdooVariantRow[]>();
   for (const v of variants) {
     if (!v.product_tmpl_id) continue;
     const t = v.product_tmpl_id[0];
-    minPrice.set(t, Math.min(minPrice.get(t) ?? Infinity, v.lst_price));
-    maxPrice.set(t, Math.max(maxPrice.get(t) ?? -Infinity, v.lst_price));
+    if (!variantsOf.has(t)) variantsOf.set(t, []);
+    variantsOf.get(t)!.push(v);
   }
 
-  return templates.map((t) => {
-    const min = minPrice.get(t.id) ?? t.list_price;
-    const max = maxPrice.get(t.id) ?? t.list_price;
-    return {
-      id: t.id,
-      name: t.name,
-      href: t.website_url,
-      image: odooImage("product.template", t.id, "image_512"),
-      price: min,
-      fromPrice: max > min,
-      comparePrice: t.compare_list_price > min ? t.compare_list_price : null,
-      stock: stockOf(t),
-      ribbon: t.website_ribbon_id ? t.website_ribbon_id[1] : null,
-      brand: brandOf.get(t.id) ?? null,
-      categoryIds: t.public_categ_ids,
-      sequence: t.website_sequence,
-      code: t.default_code || null,
-      barcode: t.barcode || null,
-      created: t.create_date,
-    };
-  });
+  const cards: ProductCard[] = [];
+  for (const t of templates) {
+    const vs = variantsOf.get(t.id) ?? [];
+    const single = vs.length <= 1;
+    for (const v of vs) {
+      cards.push({
+        id: v.id,
+        templateId: t.id,
+        // "[VI32KH] Bergerault Voyager Pauke (Kupfer gehämmert, 32")" -> without the article number
+        name: v.display_name.replace(/^\[[^\]]*\]\s*/, ""),
+        href: single ? t.website_url : v.website_url,
+        image: odooImage("product.product", v.id, "image_512"),
+        price: v.lst_price,
+        fromPrice: false,
+        comparePrice: single && t.compare_list_price > v.lst_price ? t.compare_list_price : null,
+        stock: stockOf({ ...t, qty_available: v.qty_available }),
+        ribbon: t.website_ribbon_id ? t.website_ribbon_id[1] : null,
+        brand: brandOf.get(t.id) ?? null,
+        categoryIds: t.public_categ_ids,
+        sequence: t.website_sequence,
+        code: v.default_code || null,
+        barcode: v.barcode || null,
+        created: t.create_date,
+      });
+    }
+  }
+  return cards;
 }
 
-/** Products tagged "Startseite" in Odoo, in the order Odoo lists them. */
+/** One card per product (template), e.g. for "Alternativen": cheapest variant with "ab" price. */
+export async function getTemplateCards(): Promise<Map<number, ProductCard>> {
+  const catalog = await getCatalog();
+  const out = new Map<number, ProductCard>();
+  const max = new Map<number, number>();
+  for (const c of catalog) {
+    max.set(c.templateId, Math.max(max.get(c.templateId) ?? -Infinity, c.price));
+    const cur = out.get(c.templateId);
+    if (!cur || c.price < cur.price) out.set(c.templateId, c);
+  }
+  for (const [t, c] of out) {
+    const n = catalog.filter((x) => x.templateId === t);
+    if (n.length > 1) {
+      const name = c.name.replace(/\s*\([^)]*\)$/, ""); // drop the variant part of the name
+      out.set(t, { ...c, name, href: c.href.split("?")[0], fromPrice: (max.get(t) ?? 0) > c.price,
+        stock: n.some((x) => x.stock === "in") ? "in" : n.some((x) => x.stock === "order") ? "order" : "out" });
+    }
+  }
+  return out;
+}
+
+/** Variants tagged "Startseite" in Odoo, in the order Odoo lists them. */
 export async function getHomeRecommendations(limit = 6): Promise<ProductCard[]> {
   "use cache";
   cacheLife("minutes");
   cacheTag("products");
 
-  const [variants, catalog] = await Promise.all([
-    searchRead<{ product_tmpl_id: M2O }>(
+  const [tagged, catalog] = await Promise.all([
+    searchRead<{ id: number }>(
       "product.product",
       [["additional_product_tag_ids", "in", [HOME_TAG_ID]], ["product_tmpl_id.is_published", "=", true]],
-      ["product_tmpl_id"],
+      ["id"],
     ),
     getCatalog(),
   ]);
   const byId = new Map(catalog.map((p) => [p.id, p]));
-  const seen = new Set<number>();
-  const out: ProductCard[] = [];
-  for (const v of variants) {
-    if (!v.product_tmpl_id || seen.has(v.product_tmpl_id[0])) continue;
-    seen.add(v.product_tmpl_id[0]);
-    const p = byId.get(v.product_tmpl_id[0]);
-    if (p) out.push(p);
-  }
-  // in-stock first, then the rest, so the home page leads with things that can be bought now
+  const out = tagged.map((v) => byId.get(v.id)).filter((p): p is ProductCard => !!p);
+  // in-stock first, so the home page leads with things that can be bought now
   out.sort((a, b) => Number(a.stock === "out") - Number(b.stock === "out"));
   return out.slice(0, limit);
 }
@@ -263,6 +298,7 @@ export type CategoryTile = {
 
 export async function getTopCategories(): Promise<CategoryTile[]> {
   const [categories, products] = await Promise.all([getCategories(), getCatalog()]);
+  // count products the way the category pages list them (every variant is one product)
   const rootOf = new Map(categories.map((c) => [c.id, c.path[0]]));
   const count = new Map<number, number>();
   const firstProduct = new Map<number, number>();
@@ -270,7 +306,7 @@ export async function getTopCategories(): Promise<CategoryTile[]> {
     const roots = new Set(p.categoryIds.map((id) => rootOf.get(id)).filter((r): r is number => !!r));
     for (const r of roots) {
       count.set(r, (count.get(r) ?? 0) + 1);
-      if (!firstProduct.has(r)) firstProduct.set(r, p.id);
+      if (!firstProduct.has(r)) firstProduct.set(r, p.templateId);
     }
   }
   return categories
@@ -293,7 +329,15 @@ export async function getTopCategories(): Promise<CategoryTile[]> {
 
 // ---------- Product detail ----------
 
-export type AttributeValue = { id: number; name: string; priceExtra: number; color: string | null };
+export type AttributeValue = {
+  /** product.template.attribute.value id */
+  id: number;
+  name: string;
+  priceExtra: number;
+  color: string | null;
+  /** product.attribute.value id, used in Odoo's variant links (?attribute_values=…) */
+  odooValueId: number;
+};
 export type ProductAttribute = { id: number; name: string; values: AttributeValue[] };
 export type ProductVariant = {
   id: number;
@@ -326,7 +370,8 @@ export type ProductDetail = {
   facts: { name: string; value: string }[];
   variants: ProductVariant[];
   alternativeIds: number[];
-  accessoryTemplateIds: number[];
+  /** product.product ids */
+  accessoryIds: number[];
 };
 
 type OdooTemplateDetail = OdooTemplateRow & {
@@ -358,7 +403,7 @@ export async function getProduct(id: number): Promise<ProductDetail | null> {
   });
   if (!t) return null;
 
-  const [ptavs, variants, accessories] = await Promise.all([
+  const [ptavs, variants] = await Promise.all([
     searchRead<{
       id: number;
       name: string;
@@ -367,10 +412,11 @@ export async function getProduct(id: number): Promise<ProductDetail | null> {
       html_color: string | false;
       ptav_active: boolean;
       attribute_line_id: M2O;
+      product_attribute_value_id: M2O;
     }>(
       "product.template.attribute.value",
       [["product_tmpl_id", "=", id], ["ptav_active", "=", true]],
-      ["name", "attribute_id", "price_extra", "html_color", "ptav_active", "attribute_line_id"],
+      ["name", "attribute_id", "price_extra", "html_color", "ptav_active", "attribute_line_id", "product_attribute_value_id"],
     ),
     searchRead<{
       id: number;
@@ -385,12 +431,6 @@ export async function getProduct(id: number): Promise<ProductDetail | null> {
       ["lst_price", "default_code", "qty_available", "product_template_attribute_value_ids", "image_variant_128"],
       { order: "lst_price, id" },
     ),
-    t.accessory_product_ids.length
-      ? odooCall<{ product_tmpl_id: M2O }[]>("product.product", "read", {
-          ids: t.accessory_product_ids,
-          fields: ["product_tmpl_id"],
-        })
-      : Promise.resolve([]),
   ]);
 
   // group attribute values by attribute, keeping Odoo's order
@@ -404,6 +444,7 @@ export async function getProduct(id: number): Promise<ProductDetail | null> {
       name: v.name,
       priceExtra: v.price_extra,
       color: v.html_color || null,
+      odooValueId: v.product_attribute_value_id ? v.product_attribute_value_id[0] : 0,
     });
   }
   const options = [...attrs.values()].filter((a) => a.values.length > 1);
@@ -446,9 +487,7 @@ export async function getProduct(id: number): Promise<ProductDetail | null> {
     facts,
     variants: variantRows,
     alternativeIds: t.alternative_product_ids,
-    accessoryTemplateIds: [
-      ...new Set(accessories.map((a) => (a.product_tmpl_id ? a.product_tmpl_id[0] : 0)).filter(Boolean)),
-    ],
+    accessoryIds: t.accessory_product_ids,
   };
 }
 

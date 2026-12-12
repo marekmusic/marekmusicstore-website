@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
-import { getCatalog, getCategories, getHomeRecommendations, getProduct, idFromSlug } from "@/lib/catalog";
+import { getCatalog, getCategories, getHomeRecommendations, getProduct, getTemplateCards, idFromSlug } from "@/lib/catalog";
 import { Breadcrumb } from "@/components/shop/Breadcrumb";
 import { ProductCard, STOCK_LABEL } from "@/components/shop/ProductCard";
 import { ProductView } from "@/components/shop/ProductView";
@@ -10,7 +10,7 @@ type Props = PageProps<"/shop/[slug]">;
 /** Prerender the home-page products at build time; all others render on first visit. */
 export async function generateStaticParams() {
   const recs = await getHomeRecommendations(6);
-  return recs.map((p) => ({ slug: p.href.split("/").pop()! }));
+  return [...new Set(recs.map((p) => p.href.split("?")[0].split("/").pop()!))].map((slug) => ({ slug }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -29,7 +29,7 @@ export default async function ProductPage({ params }: Props) {
   const { slug } = await params;
   const id = idFromSlug(slug);
   if (!id) notFound();
-  const [p, categories, catalog] = await Promise.all([getProduct(id), getCategories(), getCatalog()]);
+  const [p, categories, catalog, templateCards] = await Promise.all([getProduct(id), getCategories(), getCatalog(), getTemplateCards()]);
   if (!p) notFound();
   if (decodeURIComponent(slug) !== decodeURIComponent(p.href.split("/").pop()!)) permanentRedirect(p.href);
 
@@ -38,9 +38,9 @@ export default async function ProductPage({ params }: Props) {
   const main = p.categoryIds.map((c) => byId.get(c)).filter((c) => !!c).sort((a, b) => b.path.length - a.path.length)[0];
   const crumbs = main ? main.path.map((x) => byId.get(x)!).filter(Boolean).map((c) => ({ name: c.name, href: c.href })) : [];
 
-  const cards = new Map(catalog.map((c) => [c.id, c]));
-  const alternatives = p.alternativeIds.map((i) => cards.get(i)).filter((c) => !!c).slice(0, 4);
-  const accessories = p.accessoryTemplateIds.map((i) => cards.get(i)).filter((c) => !!c).slice(0, 8);
+  const variantCards = new Map(catalog.map((c) => [c.id, c]));
+  const alternatives = p.alternativeIds.map((i) => templateCards.get(i)).filter((c) => !!c).slice(0, 4);
+  const accessories = p.accessoryIds.map((i) => variantCards.get(i)).filter((c) => !!c).slice(0, 8);
 
   const jsonLd = {
     "@context": "https://schema.org",

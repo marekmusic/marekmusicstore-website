@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ProductAttribute, ProductVariant, Stock } from "@/lib/catalog";
 
 const eur = new Intl.NumberFormat("de-AT", { style: "currency", currency: "EUR" });
@@ -37,6 +37,19 @@ export function ProductView(p: Props) {
   });
   const [imgIdx, setImgIdx] = useState(0);
 
+  // Variant links (same format as Odoo: ?attribute_values=<value ids>) open with that variant chosen.
+  useEffect(() => {
+    const ids = new URLSearchParams(window.location.search).get("attribute_values")?.split(",").map(Number) ?? [];
+    if (!ids.length) return;
+    const s: Record<number, number> = {};
+    for (const o of p.options) {
+      const v = o.values.find((x) => ids.includes(x.odooValueId));
+      if (v) s[o.id] = v.id;
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the URL is only readable after hydration
+    if (Object.keys(s).length) setSel((cur) => ({ ...cur, ...s }));
+  }, [p.options]);
+
   const chosen = Object.values(sel);
   const variant =
     p.variants.length <= 1
@@ -60,6 +73,9 @@ export function ProductView(p: Props) {
     }
     setSel(want);
     setImgIdx(0);
+    // keep the address in sync, so the link can be shared and points to this variant
+    const odooIds = p.options.map((o) => o.values.find((x) => x.id === want[o.id])?.odooValueId).filter(Boolean);
+    window.history.replaceState(null, "", `${window.location.pathname}?attribute_values=${odooIds.join(",")}`);
   };
 
   const gallery = variant?.image ? [variant.image, ...p.images.slice(1)] : p.images;

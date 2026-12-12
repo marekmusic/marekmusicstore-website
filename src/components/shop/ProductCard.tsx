@@ -19,6 +19,9 @@ export function StockLine({ stock, className = "" }: { stock: Stock; className?:
 }
 
 export function ProductCard({ p }: { p: Card }) {
+  // "Pauke Voyager (Kupfer, 32")" -> name and variant shown on separate lines
+  const m = /^(.*?)\s*\(([^()]+)\)$/.exec(p.name);
+  const [title, variant] = m ? [m[1], m[2]] : [p.name, null];
   return (
     <Link
       href={p.href}
@@ -36,7 +39,8 @@ export function ProductCard({ p }: { p: Card }) {
       {p.brand && (
         <span className="text-xs font-semibold tracking-[0.08em] text-muted uppercase">{p.brand}</span>
       )}
-      <span className="line-clamp-2 min-h-[39px] text-[15px] leading-[1.3] font-semibold">{p.name}</span>
+      <span className="line-clamp-2 text-[15px] leading-[1.3] font-semibold">{title}</span>
+      {variant && <span className="line-clamp-2 text-[13px] leading-[1.3] text-muted">{variant}</span>}
       <span className="mt-auto pt-1 font-display text-[21px] font-bold">
         {p.fromPrice && <small className="font-sans text-xs font-normal text-muted">ab </small>}
         {formatPrice(p.price)}

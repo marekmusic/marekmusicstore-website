@@ -13,9 +13,9 @@ async function load() {
       getCatalog(),
     ]);
     // brands with the most published products
-    const n = new Map<string, number>();
-    for (const p of catalog) if (p.brand) n.set(p.brand, (n.get(p.brand) ?? 0) + 1);
-    const brands = [...n].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([b]) => b);
+    const n = new Map<string, Set<number>>();
+    for (const p of catalog) if (p.brand) n.set(p.brand, (n.get(p.brand) ?? new Set()).add(p.templateId));
+    const brands = [...n].sort((a, b) => b[1].size - a[1].size).slice(0, 10).map(([b]) => b);
     return { categories, recommendations, brands };
   } catch (e) {
     console.error("[home] Daten aus Odoo:", e);
