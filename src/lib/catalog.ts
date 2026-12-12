@@ -1,6 +1,9 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { odooCall, odooImage, searchRead } from "./odoo";
+import { availabilityOf, stockRank, type Stock } from "./stock";
+
+export type { Stock } from "./stock";
 
 /**
  * Catalog data from Odoo. Everything here is cached ("use cache") for a few minutes, so
@@ -105,7 +108,6 @@ export async function getCategoryDetail(id: number): Promise<CategoryDetail | nu
 
 // ---------- Product list (cards) ----------
 
-export type Stock = "in" | "order" | "out";
 
 /** One card per variant: every variant is shown as its own product in lists. */
 export type ProductCard = {
@@ -120,6 +122,7 @@ export type ProductCard = {
   fromPrice: boolean;
   comparePrice: number | null;
   stock: Stock;
+  supplierStock: boolean;
   ribbon: string | null;
   brand: string | null;
   categoryIds: number[];
@@ -131,6 +134,8 @@ export type ProductCard = {
 
 type OdooTemplateRow = {
   id: number;
+  incoming_qty: number;
+  product_tag_ids: number[];
   name: string;
   website_url: string;
   list_price: number;
@@ -156,12 +161,10 @@ type OdooVariantRow = {
   default_code: string | false;
   barcode: string | false;
   qty_available: number;
+  incoming_qty: number;
+  additional_product_tag_ids: number[];
 };
 
-export function stockOf(p: { is_storable: boolean; qty_available: number; allow_out_of_stock_order: boolean }): Stock {
-  if (!p.is_storable || p.qty_available > 0) return "in";
-  return p.allow_out_of_stock_order ? "order" : "out";
-}
 
 /** All published variants as cards, in shop order (template order, then price). */
 export async function getCatalog(): Promise<ProductCard[]> {
@@ -178,13 +181,15 @@ export async function getCatalog(): Promise<ProductCard[]> {
         "name", "website_url", "list_price", "compare_list_price", "qty_available",
         "allow_out_of_stock_order", "is_storable", "product_variant_count", "website_ribbon_id",
         "public_categ_ids", "website_sequence", "default_code", "barcode", "create_date",
+        "incoming_qty", "product_tag_ids",
       ],
       { order: "website_sequence, id" },
     ),
     searchRead<OdooVariantRow>(
       "product.product",
       [["product_tmpl_id.is_published", "=", true]],
-      ["product_tmpl_id", "display_name", "website_url", "lst_price", "default_code", "barcode", "qty_available"],
+      ["product_tmpl_id", "display_name", "website_url", "lst_price", "default_code", "barcode", "qty_available",
+        "incoming_qty", "additional_product_tag_ids"],
       { order: "lst_price, id" },
     ),
     searchRead<{ product_tmpl_id: M2O; value_ids: number[] }>(
@@ -230,7 +235,12 @@ export async function getCatalog(): Promise<ProductCard[]> {
         price: v.lst_price,
         fromPrice: false,
         comparePrice: single && t.compare_list_price > v.lst_price ? t.compare_list_price : null,
-        stock: stockOf({ ...t, qty_available: v.qty_available }),
+        ...availabilityOf({
+          is_storable: t.is_storable,
+          qty_available: v.qty_available,
+          incoming_qty: v.incoming_qty,
+          tagIds: [...t.product_tag_ids, ...v.additional_product_tag_ids],
+        }),
         ribbon: t.website_ribbon_id ? t.website_ribbon_id[1] : null,
         brand: brandOf.get(t.id) ?? null,
         categoryIds: t.public_categ_ids,
@@ -259,7 +269,9 @@ export async function getTemplateCards(): Promise<Map<number, ProductCard>> {
     if (n.length > 1) {
       const name = c.name.replace(/\s*\([^)]*\)$/, ""); // drop the variant part of the name
       out.set(t, { ...c, name, href: c.href.split("?")[0], fromPrice: (max.get(t) ?? 0) > c.price,
-        stock: n.some((x) => x.stock === "in") ? "in" : n.some((x) => x.stock === "order") ? "order" : "out" });
+        // the best availability of all variants
+        stock: [...n].sort((x, y) => stockRank(x) - stockRank(y))[0].stock,
+        supplierStock: [...n].sort((x, y) => stockRank(x) - stockRank(y))[0].supplierStock });
     }
   }
   return out;
@@ -282,7 +294,7 @@ export async function getHomeRecommendations(limit = 6): Promise<ProductCard[]> 
   const byId = new Map(catalog.map((p) => [p.id, p]));
   const out = tagged.map((v) => byId.get(v.id)).filter((p): p is ProductCard => !!p);
   // in-stock first, so the home page leads with things that can be bought now
-  out.sort((a, b) => Number(a.stock === "out") - Number(b.stock === "out"));
+  out.sort((a, b) => stockRank(a) - stockRank(b));
   return out.slice(0, limit);
 }
 
@@ -345,6 +357,7 @@ export type ProductVariant = {
   price: number;
   code: string | null;
   stock: Stock;
+  supplierStock: boolean;
   image: string | null;
 };
 
@@ -358,6 +371,7 @@ export type ProductDetail = {
   price: number;
   comparePrice: number | null;
   stock: Stock;
+  supplierStock: boolean;
   code: string | null;
   barcode: string | null;
   ribbon: string | null;
@@ -396,7 +410,7 @@ export async function getProduct(id: number): Promise<ProductDetail | null> {
       "name", "website_url", "list_price", "compare_list_price", "qty_available",
       "allow_out_of_stock_order", "is_storable", "product_variant_count", "website_ribbon_id",
       "public_categ_ids", "website_sequence", "default_code", "barcode", "create_date",
-      "is_published", "description_ecommerce", "website_meta_title", "website_meta_description",
+      "incoming_qty", "product_tag_ids", "is_published", "description_ecommerce", "website_meta_title", "website_meta_description",
       "product_template_image_ids", "alternative_product_ids", "accessory_product_ids",
       "product_variant_ids",
     ],
@@ -423,12 +437,15 @@ export async function getProduct(id: number): Promise<ProductDetail | null> {
       lst_price: number;
       default_code: string | false;
       qty_available: number;
+      incoming_qty: number;
+      additional_product_tag_ids: number[];
       product_template_attribute_value_ids: number[];
       image_variant_128: string | false;
     }>(
       "product.product",
       [["product_tmpl_id", "=", id]],
-      ["lst_price", "default_code", "qty_available", "product_template_attribute_value_ids", "image_variant_128"],
+      ["lst_price", "default_code", "qty_available", "incoming_qty", "additional_product_tag_ids",
+        "product_template_attribute_value_ids", "image_variant_128"],
       { order: "lst_price, id" },
     ),
   ]);
@@ -458,7 +475,12 @@ export async function getProduct(id: number): Promise<ProductDetail | null> {
     valueIds: v.product_template_attribute_value_ids,
     price: v.lst_price,
     code: v.default_code || null,
-    stock: stockOf({ ...t, qty_available: v.qty_available }),
+    ...availabilityOf({
+      is_storable: t.is_storable,
+      qty_available: v.qty_available,
+      incoming_qty: v.incoming_qty,
+      tagIds: [...t.product_tag_ids, ...v.additional_product_tag_ids],
+    }),
     image: v.image_variant_128 ? odooImage("product.product", v.id, "image_1024") : null,
   }));
 
@@ -473,7 +495,7 @@ export async function getProduct(id: number): Promise<ProductDetail | null> {
     metaDescription: t.website_meta_description || null,
     price: minPrice,
     comparePrice: t.compare_list_price > minPrice ? t.compare_list_price : null,
-    stock: stockOf(t),
+    ...availabilityOf({ ...t, tagIds: t.product_tag_ids }),
     code: t.default_code || null,
     barcode: t.barcode || null,
     ribbon: t.website_ribbon_id ? t.website_ribbon_id[1] : null,

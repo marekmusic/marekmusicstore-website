@@ -1,20 +1,13 @@
 import Link from "next/link";
-import { formatPrice, type ProductCard as Card, type Stock } from "@/lib/catalog";
+import { formatPrice, type ProductCard as Card } from "@/lib/catalog";
+import { deliveryText, STOCK_COLOR, STOCK_LABEL, type Availability } from "@/lib/stock";
 
-export const STOCK_LABEL: Record<Stock, string> = {
-  in: "Auf Lager",
-  order: "Lieferbar auf Bestellung",
-  out: "Derzeit nicht vorrätig",
-};
-const STOCK_COLOR: Record<Stock, string> = {
-  in: "text-[#2f8a4f]",
-  order: "text-[#b7791f]",
-  out: "text-muted",
-};
-
-export function StockLine({ stock, className = "" }: { stock: Stock; className?: string }) {
+export function StockLine({ stock, supplierStock }: Availability) {
   return (
-    <span className={`text-[13px] font-semibold ${STOCK_COLOR[stock]} ${className}`}>● {STOCK_LABEL[stock]}</span>
+    <span className="text-[13px] leading-snug">
+      <span className={`font-semibold ${STOCK_COLOR[stock]}`}>● {STOCK_LABEL[stock]}</span>
+      <span className="block text-muted">{deliveryText({ stock, supplierStock })}</span>
+    </span>
   );
 }
 
@@ -48,7 +41,7 @@ export function ProductCard({ p }: { p: Card }) {
           <s className="ml-2 font-sans text-[13px] font-normal text-muted">{formatPrice(p.comparePrice)}</s>
         )}
       </span>
-      <StockLine stock={p.stock} />
+      <StockLine stock={p.stock} supplierStock={p.supplierStock} />
     </Link>
   );
 }

@@ -1,4 +1,5 @@
 import type { ProductCard } from "./catalog";
+import { stockRank } from "./stock";
 
 /** Shop list filters, read from the URL so every filtered view is a shareable link. */
 export type ListQuery = {
@@ -99,11 +100,11 @@ export function runQuery(all: ProductCard[], q: ListQuery): ListResult {
       sorted.sort((a, b) => a.name.localeCompare(b.name, "de"));
       break;
     default: {
-      // Odoo order, but products that can't be bought right now go to the end.
+      // Odoo order, but what can be delivered soonest comes first.
       // With a search, products whose name contains the search words come first.
       const words = norm(q.search).split(/\s+/).filter(Boolean);
       const nameHit = (p: ProductCard) => (words.length && words.every((w) => norm(p.name).includes(w)) ? 0 : 1);
-      sorted.sort((a, b) => nameHit(a) - nameHit(b) || Number(a.stock === "out") - Number(b.stock === "out"));
+      sorted.sort((a, b) => nameHit(a) - nameHit(b) || stockRank(a) - stockRank(b));
     }
   }
 

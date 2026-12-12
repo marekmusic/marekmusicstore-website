@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { ProductAttribute, ProductVariant, Stock } from "@/lib/catalog";
+import type { ProductAttribute, ProductVariant } from "@/lib/catalog";
+import { canOrderOnline, deliveryText, stockRank, STOCK_COLOR, STOCK_LABEL, type Stock } from "@/lib/stock";
 
 const eur = new Intl.NumberFormat("de-AT", { style: "currency", currency: "EUR" });
-const STOCK: Record<Stock, { label: string; color: string; bar: string }> = {
-  in: { label: "Auf Lager, Versand in 1–2 Werktagen", color: "text-[#2f8a4f]", bar: "bg-[#2f8a4f]" },
-  order: { label: "Lieferbar auf Bestellung, Lieferzeit auf Anfrage", color: "text-[#b7791f]", bar: "bg-[#b7791f]" },
-  out: { label: "Derzeit nicht vorrätig", color: "text-muted", bar: "bg-[#bdb8b2]" },
+const BAR: Record<Stock, { bar: string; width: string }> = {
+  in: { bar: "bg-[#2f8a4f]", width: "100%" },
+  incoming: { bar: "bg-[#b7791f]", width: "60%" },
+  out: { bar: "bg-[#b7791f]", width: "25%" },
+  store: { bar: "bg-gold", width: "100%" },
 };
 
 type Props = {
@@ -20,13 +22,14 @@ type Props = {
   comparePrice: number | null;
   baseCode: string | null;
   baseStock: Stock;
+  baseSupplierStock: boolean;
   ribbon: string | null;
 };
 
 /** Gallery and buy box. Picking options switches price, stock, article number and image. */
 export function ProductView(p: Props) {
   const optionIds = useMemo(() => new Set(p.options.flatMap((o) => o.values.map((v) => v.id))), [p.options]);
-  const first = p.variants.find((v) => v.stock === "in") ?? p.variants[0];
+  const first = [...p.variants].sort((a, b) => stockRank(a) - stockRank(b) || a.price - b.price)[0];
   const [sel, setSel] = useState<Record<number, number>>(() => {
     const s: Record<number, number> = {};
     for (const o of p.options) {
@@ -81,8 +84,10 @@ export function ProductView(p: Props) {
   const gallery = variant?.image ? [variant.image, ...p.images.slice(1)] : p.images;
   const price = variant?.price ?? p.basePrice;
   const stock = variant?.stock ?? p.baseStock;
+  const supplierStock = variant?.supplierStock ?? p.baseSupplierStock;
+  const orderable = canOrderOnline(stock) && !!variant;
   const code = variant?.code ?? p.baseCode;
-  const st = STOCK[stock];
+  const bar = BAR[stock];
 
   return (
     <div className="grid gap-10 lg:grid-cols-[1.15fr_1fr]">
@@ -152,9 +157,12 @@ export function ProductView(p: Props) {
         ))}
 
         <div className="mt-6 rounded-xl border border-line bg-white p-4">
-          <div className={`text-sm font-bold ${st.color}`}>● {st.label}</div>
+          <div className="flex flex-wrap justify-between gap-x-4 text-sm">
+            <span className={`font-bold ${STOCK_COLOR[stock]}`}>● {STOCK_LABEL[stock]}</span>
+            <span className="font-semibold">{deliveryText({ stock, supplierStock })}</span>
+          </div>
           <div className="mt-2.5 h-1.5 rounded-full bg-line">
-            <div className={`h-1.5 rounded-full ${st.bar}`} style={{ width: stock === "in" ? "100%" : stock === "order" ? "45%" : "8%" }} />
+            <div className={`h-1.5 rounded-full ${bar.bar}`} style={{ width: bar.width }} />
           </div>
           {!variant && p.variants.length > 1 && (
             <div className="mt-2 text-sm text-muted">Diese Kombination gibt es nicht. Bitte wählen Sie eine andere.</div>
@@ -164,15 +172,15 @@ export function ProductView(p: Props) {
         <div className="mt-4 flex gap-3">
           <input type="number" min={1} defaultValue={1} aria-label="Menge" className="w-20 rounded-xl border border-line bg-white px-3 text-center font-semibold" />
           <button
-            disabled={stock === "out" || !variant}
+            disabled={!orderable}
             title="Der Warenkorb wird im nächsten Schritt angebunden"
             className="flex-1 rounded-xl bg-signal py-3.5 font-bold text-white disabled:cursor-not-allowed disabled:bg-[#bdb8b2]"
           >
-            {stock === "out" ? "Derzeit nicht bestellbar" : "In den Warenkorb"}
+            {stock === "store" ? "Nur im Store erhältlich" : "In den Warenkorb"}
           </button>
         </div>
-        {stock === "out" && (
-          <a href="/kontakt" className="mt-3 block text-center text-sm font-semibold text-gold-dark">Verfügbarkeit anfragen →</a>
+        {stock === "store" && (
+          <a href="/kontakt" className="mt-3 block text-center text-sm font-semibold text-gold-dark">Im Schauraum ansehen oder anfragen →</a>
         )}
 
         <div className="mt-5 grid grid-cols-3 gap-2.5 text-center text-[12.5px]">

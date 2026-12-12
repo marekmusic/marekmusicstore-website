@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { getCatalog, getCategories, getHomeRecommendations, getProduct, getTemplateCards, idFromSlug } from "@/lib/catalog";
 import { Breadcrumb } from "@/components/shop/Breadcrumb";
-import { ProductCard, STOCK_LABEL } from "@/components/shop/ProductCard";
+import { ProductCard } from "@/components/shop/ProductCard";
+import { canOrderOnline, deliveryText, STOCK_LABEL } from "@/lib/stock";
 import { ProductView } from "@/components/shop/ProductView";
 
 type Props = PageProps<"/shop/[slug]">;
@@ -56,8 +57,11 @@ export default async function ProductPage({ params }: Props) {
       ...(p.variants.length > 1
         ? { lowPrice: p.price, highPrice: Math.max(...p.variants.map((v) => v.price)), offerCount: p.variants.length }
         : { price: p.price }),
-      availability:
-        p.stock === "in" ? "https://schema.org/InStock" : p.stock === "order" ? "https://schema.org/BackOrder" : "https://schema.org/OutOfStock",
+      availability: !canOrderOnline(p.stock)
+        ? "https://schema.org/InStoreOnly"
+        : p.stock === "in"
+          ? "https://schema.org/InStock"
+          : "https://schema.org/BackOrder",
       url: `https://www.marekmusicstore.at${p.href}`,
     },
   };
@@ -77,6 +81,7 @@ export default async function ProductPage({ params }: Props) {
           comparePrice={p.comparePrice}
           baseCode={p.code}
           baseStock={p.stock}
+          baseSupplierStock={p.supplierStock}
           ribbon={p.ribbon}
         />
       </div>
@@ -97,7 +102,7 @@ export default async function ProductPage({ params }: Props) {
               </div>
             ))}
             {p.code && <><dt className="text-muted">Art.-Nr.</dt><dd className="font-semibold">{p.code}</dd></>}
-            <dt className="text-muted">Verfügbarkeit</dt><dd className="font-semibold">{STOCK_LABEL[p.stock]}</dd>
+            <dt className="text-muted">Verfügbarkeit</dt><dd className="font-semibold">{STOCK_LABEL[p.stock]}, {deliveryText(p)}</dd>
           </dl>
         )}
       </section>

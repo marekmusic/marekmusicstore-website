@@ -43,7 +43,7 @@ export function ProductList({
     href({ brands: query.brands.includes(b) ? query.brands.filter((x) => x !== b) : [...query.brands, b] });
 
   const chips: { label: string; href: string }[] = [
-    ...(query.inStock ? [{ label: "Auf Lager", href: href({ inStock: false }) }] : []),
+    ...(query.inStock ? [{ label: "Lagernd", href: href({ inStock: false }) }] : []),
     ...query.brands.map((b) => ({ label: b, href: toggleBrand(b) })),
     ...(query.min !== null || query.max !== null
       ? [{
@@ -75,7 +75,7 @@ export function ProductList({
           <div className="border-b border-line py-4">
             <div className="mb-1.5 font-bold">Verfügbarkeit</div>
             <Link rel="nofollow" href={href({ inStock: !query.inStock })} className="flex items-center justify-between py-[5px] text-sm">
-              <span className="flex items-center gap-2.5"><Check on={query.inStock} />Auf Lager</span>
+              <span className="flex items-center gap-2.5"><Check on={query.inStock} />Lagernd</span>
               <span className="text-[13px] text-muted">{r.inStockCount}</span>
             </Link>
           </div>
